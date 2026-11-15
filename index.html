@@ -172,10 +172,11 @@ body{
 #edTitle{margin-bottom:2px;}
 #editor .chkrow{display:flex;flex-wrap:wrap;gap:10px 20px;margin:14px 0 2px;}
 #editor .chkrow label{display:flex;align-items:center;gap:8px;margin:0;font-size:13px;letter-spacing:0.5px;text-transform:none;color:var(--text);cursor:pointer;}
-#editor .chkrow input{width:20px;height:20px;padding:0;flex:none;border-radius:5px;position:relative;cursor:pointer;}
-#editor .chkrow input:checked{background:#7fc98a;border-color:#7fc98a;}
-#editor .chkrow input:checked::after{content:'\2713';position:absolute;left:0;right:0;top:0;line-height:18px;text-align:center;font-size:14px;color:var(--bg);}
-#edPreview{margin-top:14px;font-size:13px;color:var(--text);word-break:break-all;min-height:18px;white-space:pre-wrap;}
+#editor .chkrow input{width:20px;height:20px;box-sizing:border-box;padding:0;flex:none;border-radius:4px;position:relative;cursor:pointer;background:transparent;border:0.5px solid var(--text);}
+#editor .chkrow input:focus{border-color:var(--text);}
+#editor .chkrow input:checked::after{content:'';position:absolute;left:6px;top:1.5px;width:5px;height:10px;border:solid var(--text);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);}
+#edPreview{margin-top:14px;font-size:13px;line-height:1.35;color:var(--dim);word-break:break-all;white-space:pre-wrap;}
+#edPrevTags{min-height:2.7em;}   /* reserve 2 lines so ticking a checkbox never resizes the window */
 #edBtns{display:flex;gap:10px;align-items:center;margin-top:18px;}
 #edDelete{margin-right:auto;}
 #edSave{font-family:inherit;font-size:15px;color:#0d2117;background:#aede5c;border:none;border-radius:9px;padding:9px 22px;cursor:pointer;}
@@ -196,7 +197,7 @@ body{
 
   <div id="sheet">
     <span id="sheetClose">&times;</span>
-    <h2>TimeSlice<span class="ver">v1.66</span></h2>
+    <h2>TimeSlice<span class="ver">v1.67</span></h2>
     <div class="row">
       <div>Minimal mode<div class="sub">Hide ticks, time labels &amp; event labels</div></div>
       <div class="toggle" id="tglMinimal"><b></b></div>
@@ -266,7 +267,7 @@ body{
     </div>
     <label>Note</label>
     <textarea id="edNote" rows="2" placeholder="note"></textarea>
-    <div id="edPreview"></div>
+    <div id="edPreview"><div id="edPrevTags"></div><div id="edPrevNote"></div></div>
     <div id="edBtns">
       <button id="edDelete" class="ghostbtn">Delete</button>
       <button id="edExport" class="ghostbtn">Export</button>
@@ -1574,7 +1575,8 @@ function populateSubs(divIdx, cat, selSub){
 function updatePreview(){
   const divIdx=+ed('edDiv').value, cat=ed('edCat').value, sub=ed('edSub').value, note=ed('edNote').value;
   const tags = [cat ? buildTag(divIdx, cat, sub) : ''].concat(concTags(edBuildEv())).filter(Boolean).join(' ');
-  ed('edPreview').textContent = (tags||'(no category)') + (note?('\n'+note):'');
+  ed('edPrevTags').textContent = tags||'(no category)';
+  ed('edPrevNote').textContent = note;
 }
 function openEditorForTime(t){
   resetGestures();
