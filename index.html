@@ -170,6 +170,11 @@ body{
   background:var(--bg);border:1px solid rgba(191,227,181,0.30);border-radius:9px;padding:9px 10px;outline:none;-webkit-appearance:none;appearance:none;}
 #editor input:focus,#editor select:focus,#editor textarea:focus{border-color:#7fc98a;}
 #edTitle{margin-bottom:2px;}
+#editor .chkrow{display:flex;flex-wrap:wrap;gap:10px 20px;margin:14px 0 2px;}
+#editor .chkrow label{display:flex;align-items:center;gap:8px;margin:0;font-size:13px;letter-spacing:0.5px;text-transform:none;color:var(--text);cursor:pointer;}
+#editor .chkrow input{width:20px;height:20px;padding:0;flex:none;border-radius:5px;position:relative;cursor:pointer;}
+#editor .chkrow input:checked{background:#7fc98a;border-color:#7fc98a;}
+#editor .chkrow input:checked::after{content:'\2713';position:absolute;left:0;right:0;top:0;line-height:18px;text-align:center;font-size:14px;color:var(--bg);}
 #edPreview{margin-top:14px;font-size:13px;color:var(--text);word-break:break-all;min-height:18px;white-space:pre-wrap;}
 #edBtns{display:flex;gap:10px;align-items:center;margin-top:18px;}
 #edDelete{margin-right:auto;}
@@ -191,7 +196,7 @@ body{
 
   <div id="sheet">
     <span id="sheetClose">&times;</span>
-    <h2>TimeSlice<span class="ver">v1.65</span></h2>
+    <h2>TimeSlice<span class="ver">v1.66</span></h2>
     <div class="row">
       <div>Minimal mode<div class="sub">Hide ticks, time labels &amp; event labels</div></div>
       <div class="toggle" id="tglMinimal"><b></b></div>
@@ -255,6 +260,10 @@ body{
     <select id="edCat"></select>
     <label>Sub-category</label>
     <select id="edSub"></select>
+    <div class="chkrow">
+      <label><input type="checkbox" id="edConcChild"> Concurrent Childcare</label>
+      <label><input type="checkbox" id="edConcLaundry"> Concurrent Laundry</label>
+    </div>
     <label>Note</label>
     <textarea id="edNote" rows="2" placeholder="note"></textarea>
     <div id="edPreview"></div>
@@ -366,6 +375,14 @@ const CONFIG = {
 
 // slug() — MUST match desktop exactly so tags re-import cleanly
 function slug(s){ return (s||'').trim().replace(/^#/,'').replace(/\s+/g,'-').replace(/[^\w-]/g,''); }
+// Full tag line for an event: main tag + any "concurrent" tags (TimeTrap reads extra #tags as plain tags)
+function concTags(ev){
+  const t=[];
+  if(ev && ev.concChild) t.push('#Concurrent-Childcare');
+  if(ev && ev.concLaundry) t.push('#Concurrent-Laundry');
+  return t;
+}
+function tagLineFor(ev){ return [buildTag(ev.divIdx, ev.cat, ev.sub)].concat(concTags(ev)).filter(Boolean).join(' '); }
 function buildTag(divIdx, cat, sub){
   const d = CONFIG.divisions[divIdx]; if(!d) return '';
   let t = d.prefix + slug(cat);
@@ -1447,7 +1464,7 @@ async function exportDay(){
       const div=CONFIG.divisions[sg.ev.divIdx];
       const calId=div ? resolveCalId(div,calMap) : null;
       if(!calId){ skip++; continue; }
-      const tag=buildTag(sg.ev.divIdx, sg.ev.cat, sg.ev.sub);
+      const tag=tagLineFor(sg.ev);
       const description=[tag, sg.ev.note].filter(Boolean).join('\n');
       const summary=sg.ev.title || sg.ev.sub || sg.ev.cat || '(untitled)';
       const startISO=baseKey+'T'+hhmm(sg.start)+':00';
@@ -1473,7 +1490,7 @@ async function exportSeg(seg){
   if(!calId) return {ok:false,msg:'No matching Google calendar for '+(div?div.name:'this division')+'.'};
   const tz=Intl.DateTimeFormat().resolvedOptions().timeZone;
   const baseKey=dayKey(state.date);
-  const tag=buildTag(seg.ev.divIdx, seg.ev.cat, seg.ev.sub);
+  const tag=tagLineFor(seg.ev);
   const description=[tag, seg.ev.note].filter(Boolean).join('\n');
   const summary=seg.ev.title || seg.ev.sub || seg.ev.cat || '(untitled)';
   const startISO=baseKey+'T'+hhmm(seg.start)+':00';
@@ -1499,6 +1516,7 @@ function dayTextSummary(){
     else if(ev.cat) catline=ev.cat;
     else if(ev.sub) catline=ev.sub;
     if(catline) lines.push(catline);
+    if(ev.concChild||ev.concLaundry) lines.push(concTags(ev).join(' '));
     if(ev.note) lines.push(ev.note);          // preserves the note's own line breaks
     lines.push('');                            // actual blank line between entries
   });
@@ -1555,8 +1573,8 @@ function populateSubs(divIdx, cat, selSub){
 }
 function updatePreview(){
   const divIdx=+ed('edDiv').value, cat=ed('edCat').value, sub=ed('edSub').value, note=ed('edNote').value;
-  const tag = cat ? buildTag(divIdx, cat, sub) : '';
-  ed('edPreview').textContent = (tag||'(no category)') + (note?('\n'+note):'');
+  const tags = [cat ? buildTag(divIdx, cat, sub) : ''].concat(concTags(edBuildEv())).filter(Boolean).join(' ');
+  ed('edPreview').textContent = (tags||'(no category)') + (note?('\n'+note):'');
 }
 function openEditorForTime(t){
   resetGestures();
@@ -1570,6 +1588,8 @@ function openEditorForTime(t){
   populateCats(divIdx, ev.cat);
   populateSubs(divIdx, ev.cat, ev.sub);
   ed('edNote').value = ev.note || '';
+  ed('edConcChild').checked = !!ev.concChild;
+  ed('edConcLaundry').checked = !!ev.concLaundry;
   ed('edDelete').style.visibility = seg.ev ? 'visible' : 'hidden';
   applyEdDivColor(divIdx);
   edStatus('');
@@ -1580,13 +1600,15 @@ function openEditorForTime(t){
 }
 function applyEdDivColor(d){ const div=CONFIG.divisions[d]; ed('editor').style.borderColor = (div&&div.color) || 'rgba(191,227,181,0.22)'; }
 function edStatus(msg,kind){ const el=ed('edStatus'); if(!el) return; el.textContent=msg||''; el.style.color = kind==='ok'?'#9be08a':kind==='err'?'#ff8a6b':'var(--dim)'; }
-function edBuildEv(){ return { title: ed('edTitle').value.trim(), divIdx:+ed('edDiv').value, cat:ed('edCat').value, sub:ed('edSub').value, note:ed('edNote').value }; }
+function edBuildEv(){ return { title: ed('edTitle').value.trim(), divIdx:+ed('edDiv').value, cat:ed('edCat').value, sub:ed('edSub').value, note:ed('edNote').value, concChild:ed('edConcChild').checked, concLaundry:ed('edConcLaundry').checked }; }
 function closeEditor(){ ed('editor').classList.remove('open'); ed('editorBack').classList.remove('open'); }
 
 ed('edDiv').addEventListener('change', ()=>{ const d=+ed('edDiv').value; populateCats(d,''); populateSubs(d,'',''); applyEdDivColor(d); updatePreview(); });
 ed('edCat').addEventListener('change', ()=>{ const d=+ed('edDiv').value; populateSubs(d, ed('edCat').value, ''); updatePreview(); });
 ed('edSub').addEventListener('change', updatePreview);
 ed('edNote').addEventListener('input', updatePreview);
+ed('edConcChild').addEventListener('change', updatePreview);
+ed('edConcLaundry').addEventListener('change', updatePreview);
 ed('edClose').addEventListener('click', closeEditor);
 
 /* ---------- hot buttons (shared master list across devices) ---------- */
