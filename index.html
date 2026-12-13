@@ -92,6 +92,23 @@ body{
 #catClose{position:absolute;top:14px;right:18px;font-size:20px;color:var(--dim);cursor:pointer;line-height:1;}
 #catPaste{width:100%;font-family:inherit;font-size:12px;color:var(--text);background:rgba(0,0,0,0.25);border:1px solid rgba(191,227,181,0.25);border-radius:9px;padding:9px 10px;outline:none;resize:vertical;}
 #catPaste::placeholder{color:var(--dim);opacity:0.6;}
+#tplBack{position:absolute;inset:0;background:rgba(0,0,0,0.45);opacity:0;pointer-events:none;transition:opacity .2s;z-index:22;}
+#tplBack.open{opacity:1;pointer-events:auto;}
+#tplPanel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(360px,90%);
+  background:var(--bg);border:2px solid var(--text);border-radius:18px;
+  padding:20px 22px;z-index:23;opacity:0;pointer-events:none;transition:opacity .2s;max-height:86%;overflow:auto;}
+#tplPanel.open{opacity:1;pointer-events:auto;}
+#tplPanel h3{font-size:13px;letter-spacing:2px;text-transform:uppercase;color:var(--dim);font-weight:500;margin-bottom:14px;}
+#tplClose{position:absolute;top:14px;right:18px;font-size:20px;color:var(--dim);cursor:pointer;line-height:1;}
+.tpldate{display:flex;align-items:center;justify-content:center;gap:18px;font-size:15px;color:var(--text);}
+.tpldate .nav{font-size:22px;color:var(--dim);cursor:pointer;padding:0 8px;line-height:1;user-select:none;}
+#tplList{margin-top:8px;}
+.tplrow{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid rgba(191,227,181,0.12);}
+.tplrow .tn{flex:1;min-width:0;font-size:14px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.tplrow .tn small{display:block;font-size:11px;color:var(--dim);margin-top:2px;}
+.tplrow .tb{font-size:13px;color:var(--text);cursor:pointer;flex:none;}
+.tplrow .tb.dim{color:var(--dim);}
+.tplrow .tb:active{opacity:0.6;}
 #colorPanel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(360px,90%);
   background:var(--bg);border:2px solid var(--text);border-radius:18px;
   padding:20px 22px;z-index:23;opacity:0;pointer-events:none;transition:opacity .2s;max-height:86%;overflow:auto;}
@@ -197,7 +214,11 @@ body{
 
   <div id="sheet">
     <span id="sheetClose">&times;</span>
-    <h2>TimeSlice<span class="ver">v1.69</span></h2>
+    <h2>TimeSlice<span class="ver">v1.71</span></h2>
+    <div class="row" id="tplRow">
+      <div>Day Template<div class="sub">Save a day's layout, lay it out on any day</div></div>
+      <button class="ghostbtn" id="btnTpl">Open</button>
+    </div>
     <div class="row">
       <div>Minimal mode<div class="sub">Hide ticks, time labels &amp; event labels</div></div>
       <div class="toggle" id="tglMinimal"><b></b></div>
@@ -310,6 +331,20 @@ body{
       <button class="ghostbtn" id="catImportBtn">Import</button>
       <span id="catStatus" class="sub" style="flex:1;"></span>
     </div>
+  </div>
+
+  <div id="tplBack"></div>
+  <div id="tplPanel">
+    <span id="tplClose">&times;</span>
+    <h3>Day templates</h3>
+    <div class="tpldate"><span class="nav" id="tplPrev">&lsaquo;</span><span id="tplDate">—</span><span class="nav" id="tplNext">&rsaquo;</span></div>
+    <div class="sub" style="margin:6px 0 12px;line-height:1.5;text-align:center;">Save puts this day's events in a template. Apply lays one out on this day, filling only empty gaps.</div>
+    <div class="palsave" style="margin-top:0;">
+      <input type="text" id="tplName" placeholder="name this template" autocomplete="off" spellcheck="false">
+      <button class="ghostbtn" id="tplSaveBtn">Save day</button>
+    </div>
+    <div id="tplStatus" class="sub" style="min-height:16px;margin-top:8px;"></div>
+    <div id="tplList"></div>
   </div>
 </div>
 
@@ -1032,7 +1067,7 @@ function setDate(d){
   state.date = d;
   state.detached = false; state.sliceTime = null;
   updateDateLabel();
-  save();
+  _baseSave();   // local only: merely viewing a day must never mark it "edited" and upload it
   try{ if(fbUser) fsListenSlices(); }catch(e){}   // follow the day being viewed
 }
 function updateDateLabel(){ document.getElementById('dateLabel').textContent = fmtDate(state.date); }
@@ -1239,6 +1274,7 @@ async function fsLoadAll(){
     }
     // Merge this device's hot buttons with the cloud's (also uploads any that only exist here)
     await fsMergeHot(getHotBtns(),[],[]);
+    await fsMergeTemplates(getTemplates(),[]);
     const today=dayKey(state.date); const yd=new Date(state.date); yd.setDate(yd.getDate()-1);
     for(const k of [today,dayKey(yd)]){
       const doc=await fsPath('slices/'+k).get({source:'server'});
@@ -1252,6 +1288,7 @@ async function fsLoadAll(){
   }catch(e){ console.error('fsLoadAll',e); }
   fsListenConfig();
   fsListenHot();
+  fsListenTemplates();
   requestAnimationFrame(()=>{ layout(); requestAnimationFrame(layout); });
 }
 
@@ -1337,7 +1374,7 @@ function setHotBtns(a){
   }
 }
 // Re-attach live listeners whenever the app comes back to the foreground
-document.addEventListener('visibilitychange',()=>{ if(!document.hidden && fbUser){ fsListenSlices(); fsListenHot(); } });
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden && fbUser){ fsListenSlices(); fsListenHot(); fsListenTemplates(); } });
 
 
 /* ---------- cross-device sync (Google Drive app-data) ----------
@@ -1685,6 +1722,7 @@ async function gHotPush(){
 /* --- two-level UI: categories → hot buttons --- */
 let hotView='cats';    // 'cats' or a category name
 function hotCatOf(h){ return h.cat || '(no category)'; }
+function hotGroupKey(h){ return (h.divIdx||0)+'|'+hotCatOf(h); }
 function renderHot(){
   const arr=getHotBtns();
   const body=document.getElementById('hotBody');
@@ -1693,31 +1731,33 @@ function renderHot(){
   if(!body) return; body.innerHTML='';
   if(hotView==='cats'){
     back.style.display='none'; title.textContent='Hot buttons';
-    // Build cat list with divIdx, grouped by division
-    const catMap={}; // cat -> {divIdx, color}
+    // Groups are division + category, so the same category name (e.g. "Placeholder") in different
+    // divisions stays separate and keeps its own division color.
+    const catMap={}; // groupKey -> {divIdx, cat, color, n}
     arr.forEach(h=>{
-      const c=hotCatOf(h);
-      if(!catMap[c]){
+      const k=hotGroupKey(h);
+      if(!catMap[k]){
         const di=h.divIdx||0;
         const div=CONFIG.divisions[di];
-        catMap[c]={divIdx:di, color:(div&&div.color)||'transparent'};
+        catMap[k]={divIdx:di, cat:hotCatOf(h), color:(div&&div.color)||'transparent', n:0};
       }
+      catMap[k].n++;
     });
-    const cats=Object.keys(catMap).sort((a,b)=>catMap[a].divIdx-catMap[b].divIdx);
-    if(!cats.length){ body.innerHTML='<div class=”hot-empty”>No hot buttons yet. Fill the event, then “Save this event.”</div>'; return; }
-    cats.forEach(c=>{
+    const cats=Object.keys(catMap).sort((a,b)=>(catMap[a].divIdx-catMap[b].divIdx)||catMap[a].cat.localeCompare(catMap[b].cat));
+    if(!cats.length){ body.innerHTML='<div class="hot-empty">No hot buttons yet. Fill the event, then “Save this event.”</div>'; return; }
+    cats.forEach(k=>{
       const row=document.createElement('div'); row.className='hotrow';
       const dot=document.createElement('div');
-      dot.style.cssText='width:20px;height:20px;border-radius:50%;background:'+catMap[c].color+';flex-shrink:0;';
+      dot.style.cssText='width:20px;height:20px;border-radius:50%;background:'+catMap[k].color+';flex-shrink:0;';
       const nm=document.createElement('div'); nm.className='hotname';
-      nm.textContent=c+'  ('+arr.filter(h=>hotCatOf(h)===c).length+')';
-      nm.addEventListener('click',()=>{ hotView=c; renderHot(); });
+      nm.textContent=catMap[k].cat+'  ('+catMap[k].n+')';
+      nm.addEventListener('click',()=>{ hotView=k; renderHot(); });
       const ch=document.createElement('div'); ch.className='hotx'; ch.textContent='›';
       row.appendChild(dot); row.appendChild(nm); row.appendChild(ch); body.appendChild(row);
     });
   } else {
-    back.style.display='inline'; title.textContent=hotView;
-    const items=arr.map((h,i)=>({h,i})).filter(o=>hotCatOf(o.h)===hotView);
+    back.style.display='inline'; title.textContent=hotView.slice(hotView.indexOf('|')+1);
+    const items=arr.map((h,i)=>({h,i})).filter(o=>hotGroupKey(o.h)===hotView);
     if(!items.length){ hotView='cats'; renderHot(); return; }
     items.forEach(o=>{
       const row=document.createElement('div'); row.className='hotrow';
@@ -1746,7 +1786,7 @@ function deleteHotBtn(i){
   const arr=getHotBtns(); const hb=arr[i]; if(!hb) return;
   if(!confirm('Delete “'+(hb.label||hb.title||hb.cat||'this hot button')+'” from ALL your devices?')) return;
   arr.splice(i,1); setHotBtns(arr); gHotPush();
-  if(!arr.some(h=>hotCatOf(h)===hotView)) hotView='cats';
+  if(!arr.some(h=>hotGroupKey(h)===hotView)) hotView='cats';
   renderHot();
 }
 function openHot(){ hotView='cats'; hotStatus(''); renderHot(); document.getElementById('hotPop').classList.add('open'); gHotPull().then(()=>renderHot()); }
@@ -1755,6 +1795,148 @@ document.getElementById('edFlame').addEventListener('click', ()=>{ const p=docum
 document.getElementById('hotSaveBtn').addEventListener('click', saveHotBtn);
 document.getElementById('hotClose').addEventListener('click', closeHot);
 document.getElementById('hotBack').addEventListener('click', ()=>{ hotView='cats'; renderHot(); });
+
+/* ---------- day templates (named layouts of a day's events; synced like hot buttons) ---------- */
+function getTemplates(){ try{ return JSON.parse(localStorage.getItem('ts_templates')||'[]'); }catch(e){ return []; } }
+function _basSetTemplates(a){ try{ localStorage.setItem('ts_templates', JSON.stringify(a)); }catch(e){} }
+function tplStatus(m,kind){ const e=document.getElementById('tplStatus'); if(!e) return; e.textContent=m||''; e.style.color = kind==='err'?'#ff8a6b':kind==='ok'?'#9be08a':'var(--dim)'; }
+function tplClone(o){ return JSON.parse(JSON.stringify(o)); }
+function tplNewId(){ return 't'+Date.now().toString(36)+Math.random().toString(36).slice(2,6); }
+
+// Merge by id (newer "updated" wins); deleted ids are remembered so a delete sticks on every device.
+async function fsMergeTemplates(local, removedIds){
+  if(!fbUser) return false;
+  const ref=fbDb.doc('ts_data/'+tsUserId()+'/config/templates');
+  try{
+    const merged=await fbDb.runTransaction(async tx=>{
+      const snap=await tx.get(ref);
+      const d=snap.exists?snap.data():{};
+      const cloud=Array.isArray(d.items)?d.items:[];
+      const tomb=Array.isArray(d.deleted)?d.deleted.slice():[];
+      (removedIds||[]).forEach(id=>{ if(tomb.indexOf(id)<0) tomb.push(id); });
+      const byId={};
+      cloud.concat(local||[]).forEach(t=>{ if(!t||!t.id) return; const c=byId[t.id]; if(!c||(t.updated||0)>(c.updated||0)) byId[t.id]=t; });
+      const out=Object.keys(byId).filter(id=>tomb.indexOf(id)<0).map(id=>byId[id]);
+      tx.set(ref,{items:out,deleted:tomb,ts:Date.now()});
+      return out;
+    });
+    _basSetTemplates(merged);
+    if(document.getElementById('tplPanel').classList.contains('open')) renderTemplates();
+    return true;
+  }catch(e){ console.error('fs tpl merge',e); return false; }
+}
+let fsTplUnsub=null;
+function fsListenTemplates(){
+  if(fsTplUnsub){ fsTplUnsub(); fsTplUnsub=null; }
+  if(!fbUser) return;
+  fsTplUnsub=fbDb.doc('ts_data/'+tsUserId()+'/config/templates').onSnapshot(snap=>{
+    if(!snap.exists||snap.metadata.hasPendingWrites||snap.metadata.fromCache) return;
+    const d=snap.data(); if(!Array.isArray(d.items)) return;
+    if(JSON.stringify(d.items)===JSON.stringify(getTemplates())) return;
+    _basSetTemplates(d.items);
+    if(document.getElementById('tplPanel').classList.contains('open')) renderTemplates();
+  },e=>console.error('fs tpl listen',e));
+}
+function setTemplates(a, removedIds){
+  _basSetTemplates(a);
+  if(typeof fbUser!=='undefined'&&fbUser) fsMergeTemplates(a, removedIds||[]).then(ok=>{ if(!ok) tplStatus('Saved on this device only; will sync when online.'); });
+}
+
+function saveTemplateFromDay(){
+  const inp=document.getElementById('tplName');
+  const name=inp.value.trim();
+  if(!name){ tplStatus('Give the template a name first.','err'); return; }
+  const blocks=daySegs().filter(s=>s.ev).map(s=>({start:s.start,end:s.end,ev:tplClone(s.ev)}));
+  if(!blocks.length){ tplStatus('This day has no events to save.','err'); return; }
+  const arr=getTemplates();
+  const i=arr.findIndex(t=>(t.name||'').toLowerCase()===name.toLowerCase());
+  if(i>=0){
+    if(!confirm('Replace the existing template “'+arr[i].name+'” with this day?')) return;
+    arr[i]={id:arr[i].id,name:name,segs:blocks,updated:Date.now()};
+  } else arr.push({id:tplNewId(),name:name,segs:blocks,updated:Date.now()});
+  setTemplates(arr);
+  inp.value='';
+  renderTemplates();
+  tplStatus('✓ Saved “'+name+'” ('+blocks.length+' event'+(blocks.length!==1?'s':'')+')','ok');
+}
+
+function applyTemplate(id){
+  const t=getTemplates().find(x=>x.id===id); if(!t) return;
+  const key=dayKey(state.date);
+  if(typeof fbUser!=='undefined'&&fbUser&&!fsReady[key]){ tplStatus('This day is still loading from the cloud (or you are offline). Try again in a moment.','err'); return; }
+  const existing=daySegs().filter(s=>s.ev);
+  if(existing.length){
+    const n=existing.length;
+    if(!confirm('This day already has '+n+' event'+(n!==1?'s':'')+'.\n\n“'+t.name+'” will only fill the empty gaps; your existing events stay as they are.\n\nContinue?')) return;
+  }
+  const occ=existing.map(s=>[s.start,s.end]).sort((a,b)=>a[0]-b[0]);
+  const added=[]; let skipped=0;
+  (t.segs||[]).forEach(b=>{
+    let parts=[[b.start,b.end]];
+    occ.forEach(o=>{                                   // subtract each existing event from the template block
+      const next=[];
+      parts.forEach(p=>{
+        if(o[1]<=p[0]||o[0]>=p[1]) next.push(p);
+        else { if(o[0]>p[0]) next.push([p[0],o[0]]); if(o[1]<p[1]) next.push([o[1],p[1]]); }
+      });
+      parts=next;
+    });
+    parts=parts.filter(p=>p[1]-p[0]>=SNAP_MIN);
+    if(!parts.length) skipped++;
+    parts.forEach(p=>added.push({start:p[0],end:p[1],ev:tplClone(b.ev)}));
+  });
+  const all=existing.map(s=>({start:s.start,end:s.end,ev:s.ev})).concat(added).sort((a,b)=>a.start-b.start);
+  const out=[]; let cur=0;
+  all.forEach(s=>{ if(s.start>cur) out.push({start:cur,end:s.start,ev:null}); out.push(s); cur=s.end; });
+  if(cur<DAY_MIN) out.push({start:cur,end:DAY_MIN,ev:null});
+  state.segsByDay[key]=out;
+  save();
+  closeTpl();
+}
+
+function renameTemplate(id){
+  const arr=getTemplates(); const t=arr.find(x=>x.id===id); if(!t) return;
+  const nn=(window.prompt('Rename template',t.name)||'').trim();
+  if(!nn||nn===t.name) return;
+  if(arr.some(x=>x.id!==id&&(x.name||'').toLowerCase()===nn.toLowerCase())){ tplStatus('A template with that name already exists.','err'); return; }
+  t.name=nn; t.updated=Date.now();
+  setTemplates(arr); renderTemplates();
+}
+function deleteTemplate(id){
+  const arr=getTemplates(); const i=arr.findIndex(x=>x.id===id); if(i<0) return;
+  if(!confirm('Delete the template “'+arr[i].name+'” from ALL your devices?')) return;
+  arr.splice(i,1); setTemplates(arr,[id]); renderTemplates();
+}
+function renderTemplates(){
+  const list=document.getElementById('tplList'); if(!list) return;
+  const arr=getTemplates().slice().sort((a,b)=>(a.name||'').localeCompare(b.name||''));
+  list.innerHTML='';
+  if(!arr.length){ list.innerHTML='<div class="palempty">No templates yet. Lay out a day, then name it and tap Save day.</div>'; return; }
+  arr.forEach(t=>{
+    const row=document.createElement('div'); row.className='tplrow';
+    const nm=document.createElement('div'); nm.className='tn';
+    const n=(t.segs||[]).length;
+    nm.textContent=t.name+'';
+    const sm=document.createElement('small'); sm.textContent=n+' event'+(n!==1?'s':''); nm.appendChild(sm);
+    const ap=document.createElement('span'); ap.className='tb'; ap.textContent='Apply';
+    ap.addEventListener('click',()=>applyTemplate(t.id));
+    const rn=document.createElement('span'); rn.className='tb dim'; rn.textContent='Rename';
+    rn.addEventListener('click',()=>renameTemplate(t.id));
+    const x=document.createElement('span'); x.className='tb dim'; x.textContent='×'; x.style.fontSize='16px';
+    x.addEventListener('click',()=>deleteTemplate(t.id));
+    row.appendChild(nm); row.appendChild(ap); row.appendChild(rn); row.appendChild(x); list.appendChild(row);
+  });
+}
+function updateTplDate(){ const e=document.getElementById('tplDate'); if(e) e.textContent=fmtDate(state.date); }
+function openTpl(){ tplStatus(''); updateTplDate(); renderTemplates(); document.getElementById('tplBack').classList.add('open'); document.getElementById('tplPanel').classList.add('open'); }
+function closeTpl(){ document.getElementById('tplBack').classList.remove('open'); document.getElementById('tplPanel').classList.remove('open'); }
+document.getElementById('btnTpl').addEventListener('click', ()=>{ sheet.classList.remove('open'); openTpl(); });
+document.getElementById('tplClose').addEventListener('click', closeTpl);
+document.getElementById('tplBack').addEventListener('click', closeTpl);
+document.getElementById('tplSaveBtn').addEventListener('click', saveTemplateFromDay);
+function tplShiftDay(n){ const d=new Date(state.date); d.setDate(d.getDate()+n); setDate(d); updateTplDate(); tplStatus(''); }
+document.getElementById('tplPrev').addEventListener('click', ()=>tplShiftDay(-1));
+document.getElementById('tplNext').addEventListener('click', ()=>tplShiftDay(1));
 
 /* ---------- login popup (centered, shown when not connected) ---------- */
 
