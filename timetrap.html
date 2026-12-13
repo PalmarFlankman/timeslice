@@ -150,7 +150,7 @@ input::placeholder,textarea::placeholder{color:var(--muted);}
 </head>
 <body>
 <div class="wrap">
-  <header><h1>TimeTrap<span class="ver">v2.17</span></h1><span class="subtitle">calendar → timesheet</span></header>
+  <header><h1>TimeTrap<span class="ver">v2.18</span></h1><span class="subtitle">calendar → timesheet</span></header>
 
   <div class="section" id="authSection">
     <div class="sh">Google Authentication</div>
@@ -834,11 +834,28 @@ function drawBarPick(){
   bpCtx.fillStyle=track;roundRectBP(0,BP_CY-BP_T/2,bpW,BP_T,BP_T/2);bpCtx.fill();
   // selected range (bright pale green pill)
   const xs=bpClamp(bpX(BP.s),0,bpW),xe=bpClamp(bpX(BP.e),0,bpW);
-  bpCtx.fillStyle=green;roundRectBP(xs,BP_CY-BP_T/2,Math.max(BP_T,xe-xs),BP_T,BP_T/2);bpCtx.fill();
-  // duration text inside the pill (dark), if it fits
+  const isPlaceholder=(document.getElementById('ceCat').value||'').trim().toLowerCase()==='placeholder';
+  const pillX=xs,pillY=BP_CY-BP_T/2,pillW=Math.max(BP_T,xe-xs),pillH=BP_T;
+  if(!isPlaceholder){
+    bpCtx.fillStyle=green;roundRectBP(pillX,pillY,pillW,pillH,BP_T/2);bpCtx.fill();
+  } else {
+    // Placeholder category: diagonal stripes, 3px solid / 3px space (measured across the stripes)
+    bpCtx.save();
+    roundRectBP(pillX,pillY,pillW,pillH,BP_T/2);bpCtx.clip();
+    bpCtx.strokeStyle=green;bpCtx.lineWidth=3;bpCtx.lineCap='butt';
+    const step=6*Math.SQRT2;                       // 6px period perpendicular to the stripe = 3 + 3
+    for(let x=pillX-pillH-step;x<pillX+pillW+pillH+step;x+=step){
+      bpCtx.beginPath();bpCtx.moveTo(x,pillY+pillH);bpCtx.lineTo(x+pillH,pillY);bpCtx.stroke();
+    }
+    bpCtx.restore();
+  }
+  // duration text inside the pill, if it fits (dark on solid; light with dark outline on stripes)
   const durTxt=bpDur(BP.e-BP.s);
   bpCtx.font='600 12px monospace';bpCtx.textAlign='center';bpCtx.textBaseline='middle';
-  if((xe-xs) > bpCtx.measureText(durTxt).width+14){ bpCtx.fillStyle=bg;bpCtx.fillText(durTxt,(xs+xe)/2,BP_CY); }
+  if((xe-xs) > bpCtx.measureText(durTxt).width+14){
+    if(isPlaceholder){ bpCtx.lineJoin='round';bpCtx.lineWidth=4;bpCtx.strokeStyle=bg;bpCtx.strokeText(durTxt,(xs+xe)/2,BP_CY); bpCtx.fillStyle=text;bpCtx.fillText(durTxt,(xs+xe)/2,BP_CY); }
+    else { bpCtx.fillStyle=bg;bpCtx.fillText(durTxt,(xs+xe)/2,BP_CY); }
+  }
   bpCtx.textBaseline='alphabetic';
   // dots (white, diameter = bar thickness)
   [BP.s,BP.e].forEach(t=>{
