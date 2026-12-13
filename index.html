@@ -100,9 +100,11 @@ body{
 #tplPanel.open{opacity:1;pointer-events:auto;}
 #tplPanel h3{font-size:13px;letter-spacing:2px;text-transform:uppercase;color:var(--dim);font-weight:500;margin-bottom:14px;}
 #tplClose{position:absolute;top:14px;right:18px;font-size:20px;color:var(--dim);cursor:pointer;line-height:1;}
-.tpldate{display:flex;align-items:center;justify-content:center;gap:18px;font-size:15px;color:var(--text);}
-.tpldate .nav{font-size:22px;color:var(--dim);cursor:pointer;padding:0 8px;line-height:1;user-select:none;}
-#tplList{margin-top:8px;}
+#tplList{margin-top:0;}
+#tplList .tplrow:first-child{border-top:none;}
+.tplsep{border-top:1px solid rgba(191,227,181,0.35);margin:16px 0 18px;}
+.tplbtn{border:1px solid var(--text);border-radius:8px;padding:8px 12px;white-space:nowrap;}
+.tplhelp{font-size:11.2px;color:var(--dim);line-height:1.5;margin-top:10px;}   /* 30% smaller than the 16px default */
 .tplrow{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid rgba(191,227,181,0.12);}
 .tplrow .tn{flex:1;min-width:0;font-size:14px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .tplrow .tn small{display:block;font-size:11px;color:var(--dim);margin-top:2px;}
@@ -214,7 +216,7 @@ body{
 
   <div id="sheet">
     <span id="sheetClose">&times;</span>
-    <h2>TimeSlice<span class="ver">v1.71</span></h2>
+    <h2>TimeSlice<span class="ver">v1.72</span></h2>
     <div class="row" id="tplRow">
       <div>Day Template<div class="sub">Save a day's layout, lay it out on any day</div></div>
       <button class="ghostbtn" id="btnTpl">Open</button>
@@ -337,14 +339,15 @@ body{
   <div id="tplPanel">
     <span id="tplClose">&times;</span>
     <h3>Day templates</h3>
-    <div class="tpldate"><span class="nav" id="tplPrev">&lsaquo;</span><span id="tplDate">—</span><span class="nav" id="tplNext">&rsaquo;</span></div>
-    <div class="sub" style="margin:6px 0 12px;line-height:1.5;text-align:center;">Save puts this day's events in a template. Apply lays one out on this day, filling only empty gaps.</div>
+    <div id="tplList"></div>
+    <div class="tplsep"></div>
+    <h3 style="margin-bottom:12px;">Save new template</h3>
     <div class="palsave" style="margin-top:0;">
       <input type="text" id="tplName" placeholder="name this template" autocomplete="off" spellcheck="false">
-      <button class="ghostbtn" id="tplSaveBtn">Save day</button>
+      <button class="ghostbtn tplbtn" id="tplSaveBtn">Save day</button>
     </div>
     <div id="tplStatus" class="sub" style="min-height:16px;margin-top:8px;"></div>
-    <div id="tplList"></div>
+    <div class="tplhelp">Save day stores the events on the day you're viewing under this name. Apply lays a template out on the day you're viewing, filling only empty gaps.</div>
   </div>
 </div>
 
@@ -1927,16 +1930,12 @@ function renderTemplates(){
     row.appendChild(nm); row.appendChild(ap); row.appendChild(rn); row.appendChild(x); list.appendChild(row);
   });
 }
-function updateTplDate(){ const e=document.getElementById('tplDate'); if(e) e.textContent=fmtDate(state.date); }
-function openTpl(){ tplStatus(''); updateTplDate(); renderTemplates(); document.getElementById('tplBack').classList.add('open'); document.getElementById('tplPanel').classList.add('open'); }
+function openTpl(){ tplStatus(''); renderTemplates(); document.getElementById('tplBack').classList.add('open'); document.getElementById('tplPanel').classList.add('open'); }
 function closeTpl(){ document.getElementById('tplBack').classList.remove('open'); document.getElementById('tplPanel').classList.remove('open'); }
 document.getElementById('btnTpl').addEventListener('click', ()=>{ sheet.classList.remove('open'); openTpl(); });
 document.getElementById('tplClose').addEventListener('click', closeTpl);
 document.getElementById('tplBack').addEventListener('click', closeTpl);
 document.getElementById('tplSaveBtn').addEventListener('click', saveTemplateFromDay);
-function tplShiftDay(n){ const d=new Date(state.date); d.setDate(d.getDate()+n); setDate(d); updateTplDate(); tplStatus(''); }
-document.getElementById('tplPrev').addEventListener('click', ()=>tplShiftDay(-1));
-document.getElementById('tplNext').addEventListener('click', ()=>tplShiftDay(1));
 
 /* ---------- login popup (centered, shown when not connected) ---------- */
 
