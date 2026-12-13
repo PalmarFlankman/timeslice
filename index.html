@@ -197,7 +197,7 @@ body{
 
   <div id="sheet">
     <span id="sheetClose">&times;</span>
-    <h2>TimeSlice<span class="ver">v1.68</span></h2>
+    <h2>TimeSlice<span class="ver">v1.69</span></h2>
     <div class="row">
       <div>Minimal mode<div class="sub">Hide ticks, time labels &amp; event labels</div></div>
       <div class="toggle" id="tglMinimal"><b></b></div>
@@ -1176,7 +1176,11 @@ function scheduleSliceSave(){ fsDirty[dayKey(state.date)]=true; clearTimeout(fsS
 function fsSaveConfig(){
   if(!fbUser) return;
   const ts=Date.now(); state._configTs=ts;
-  fbDb.doc('ts_data/'+tsUserId()+'/config/main').set({palette:state.palette||DEFAULT_PALETTE,palettes:getPalettes(),trees:getTrees()||null,ts}).catch(e=>console.error('fs cfg',e));
+  const payload={palette:state.palette||DEFAULT_PALETTE,palettes:getPalettes(),ts};
+  // Categories: only ever write real ones. A device with no local categories (fresh install, evicted
+  // storage) must never overwrite the cloud copy with null/empty -> that reset everyone to baseline.
+  const tr=getTrees(); if(Array.isArray(tr)&&tr.length) payload.trees=tr;
+  fbDb.doc('ts_data/'+tsUserId()+'/config/main').set(payload,{merge:true}).catch(e=>console.error('fs cfg',e));
 }
 /* Hot buttons: merge (never replace). Cloud doc = {items, deleted:[keys], ts}.
    Result = (cloud items + this device's items) minus deleted keys. */
@@ -1222,9 +1226,13 @@ async function fsLoadAll(){
     const cfg=await fbDb.doc('ts_data/'+tsUserId()+'/config/main').get();
     if(cfg.exists){
       const d=cfg.data(); state._configTs=d.ts||0;
-      if(Array.isArray(d.palettes)) setPalettes(d.palettes);
+      const cloudHasTrees=Array.isArray(d.trees)&&d.trees.length;
+      // Categories first, so nothing written back below can ever carry stale/empty categories
+      if(cloudHasTrees){ setTrees(d.trees); applyTrees(d.trees); }
+      if(Array.isArray(d.palettes)) _basSetPalettes(d.palettes);        // local only: loading must not write back
       if(d.palette&&d.palette.bg){ applyPalette(d.palette); document.body.style.background=COLORS.bg; document.documentElement.style.background=COLORS.bg; }
-      if(Array.isArray(d.trees)&&d.trees.length){ setTrees(d.trees); applyTrees(d.trees); }
+      // Cloud lost its categories (older bug) but this device still has them -> restore the cloud copy
+      if(!cloudHasTrees){ const lt=getTrees(); if(Array.isArray(lt)&&lt.length) fsSaveConfig(); }
     } else {
       // Nothing in Firestore yet — seed it from local state
       fsSaveConfig();
