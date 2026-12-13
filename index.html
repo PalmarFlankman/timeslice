@@ -197,7 +197,7 @@ body{
 
   <div id="sheet">
     <span id="sheetClose">&times;</span>
-    <h2>TimeSlice<span class="ver">v1.67</span></h2>
+    <h2>TimeSlice<span class="ver">v1.68</span></h2>
     <div class="row">
       <div>Minimal mode<div class="sub">Hide ticks, time labels &amp; event labels</div></div>
       <div class="toggle" id="tglMinimal"><b></b></div>
@@ -566,6 +566,7 @@ function roundRect(x,y,w,h,r){
   ctx.closePath();
 }
 
+function isPlaceholderEv(ev){ return !!(ev && (ev.cat||'').trim().toLowerCase()==='placeholder'); }
 function draw(){
   ctx.clearRect(0,0,W,H);
 
@@ -583,8 +584,22 @@ function draw(){
     const top = y0+gap, h = (y1-gap)-(top);
     if(h<=0) continue;
     ctx.fillStyle = sg.ev ? divFill(sg.ev.divIdx) : COLORS.ghost;
-    roundRect(barX-barW/2, top, barW, h, barW/2);
-    ctx.fill();
+    if(sg.ev && isPlaceholderEv(sg.ev)){
+      // Placeholder category (any division): diagonal stripes, 3px solid / 3px space across the stripe
+      ctx.save();
+      roundRect(barX-barW/2, top, barW, h, barW/2);
+      ctx.clip();
+      ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 3; ctx.lineCap = 'butt';
+      const stepY = 6*Math.SQRT2;                      // 6px period perpendicular to the stripe = 3 + 3
+      const xl = barX-barW/2, xr = barX+barW/2;
+      for(let k=-barW; k<h+barW; k+=stepY){
+        ctx.beginPath(); ctx.moveTo(xl, top+k+barW); ctx.lineTo(xr, top+k); ctx.stroke();
+      }
+      ctx.restore();
+    } else {
+      roundRect(barX-barW/2, top, barW, h, barW/2);
+      ctx.fill();
+    }
   }
   ctx.restore();
 
