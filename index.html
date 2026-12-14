@@ -104,6 +104,23 @@ body{
 #tplList .tplrow:first-child{border-top:none;}
 .tplsep{border-top:1px solid rgba(191,227,181,0.35);margin:16px 0 18px;}
 .tplbtn{border:1px solid var(--text);border-radius:8px;padding:8px 12px;white-space:nowrap;}
+#ordBack{position:absolute;inset:0;background:rgba(0,0,0,0.45);opacity:0;pointer-events:none;transition:opacity .2s;z-index:22;}
+#ordBack.open{opacity:1;pointer-events:auto;}
+#ordPanel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(360px,90%);
+  background:var(--bg);border:2px solid var(--text);border-radius:18px;
+  padding:20px 22px;z-index:23;opacity:0;pointer-events:none;transition:opacity .2s;max-height:86%;overflow:auto;}
+#ordPanel.open{opacity:1;pointer-events:auto;}
+#ordClose{position:absolute;top:14px;right:18px;font-size:20px;color:var(--dim);cursor:pointer;line-height:1;}
+#ordHead{display:flex;align-items:center;gap:10px;margin-bottom:12px;padding-right:26px;}
+#ordHead h3{margin:0;flex:1;font-size:13px;letter-spacing:2px;text-transform:uppercase;color:var(--dim);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+#ordBackBtn{font-size:22px;color:var(--text);cursor:pointer;line-height:1;display:none;}
+.ordrow{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid rgba(191,227,181,0.12);background:var(--bg);transition:transform .12s;position:relative;}
+.ordrow:first-child{border-top:none;}
+.ordrow.dragging{transition:none;z-index:3;box-shadow:0 4px 16px rgba(0,0,0,0.45);border-radius:8px;}
+.ordh{font-size:22px;line-height:1;color:var(--dim);cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;padding:6px 8px;margin:-6px -4px;flex:none;}
+.ordname{flex:1;min-width:0;font-size:14px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.ordname.go{cursor:pointer;}
+.ordgo{color:var(--dim);font-size:16px;flex:none;}
 .tplhelp{font-size:11.2px;color:var(--dim);line-height:1.5;margin-top:10px;}   /* 30% smaller than the 16px default */
 .tplrow{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid rgba(191,227,181,0.12);}
 .tplrow .tn{flex:1;min-width:0;font-size:14px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
@@ -216,10 +233,14 @@ body{
 
   <div id="sheet">
     <span id="sheetClose">&times;</span>
-    <h2>TimeSlice<span class="ver">v1.72</span></h2>
+    <h2>TimeSlice<span class="ver">v1.73</span></h2>
     <div class="row" id="tplRow">
       <div>Day Template<div class="sub">Save a day's layout, lay it out on any day</div></div>
       <button class="ghostbtn" id="btnTpl">Open</button>
+    </div>
+    <div class="row" id="ordRow">
+      <div>Hot buttons<div class="sub">Re-order your saved hot buttons</div></div>
+      <button class="ghostbtn" id="btnOrd">Re-order</button>
     </div>
     <div class="row">
       <div>Minimal mode<div class="sub">Hide ticks, time labels &amp; event labels</div></div>
@@ -348,6 +369,15 @@ body{
     </div>
     <div id="tplStatus" class="sub" style="min-height:16px;margin-top:8px;"></div>
     <div class="tplhelp">Save day stores the events on the day you're viewing under this name. Apply lays a template out on the day you're viewing, filling only empty gaps.</div>
+  </div>
+
+  <div id="ordBack"></div>
+  <div id="ordPanel">
+    <span id="ordClose">&times;</span>
+    <div id="ordHead"><span id="ordBackBtn">&lsaquo;</span><h3 id="ordTitle">Hot button order</h3></div>
+    <div id="ordList"></div>
+    <div id="ordStatus" class="sub" style="min-height:16px;margin-top:8px;"></div>
+    <div class="tplhelp" id="ordHelp"></div>
   </div>
 </div>
 
@@ -1222,7 +1252,7 @@ function fsSaveConfig(){
 }
 /* Hot buttons: merge (never replace). Cloud doc = {items, deleted:[keys], ts}.
    Result = (cloud items + this device's items) minus deleted keys. */
-async function fsMergeHot(local, added, removed){
+async function fsMergeHot(local, added, removed, localOrder){
   if(!fbUser) return false;
   const ref=fbDb.doc('ts_data/'+tsUserId()+'/config/hotbtns');
   try{
@@ -1233,13 +1263,15 @@ async function fsMergeHot(local, added, removed){
       let tomb=Array.isArray(d.deleted)?d.deleted.slice():[];
       removed.forEach(k=>{ if(tomb.indexOf(k)<0) tomb.push(k); });
       tomb=tomb.filter(k=>added.indexOf(k)<0);
-      const out=dedupeHot(cloud.concat(local)).filter(h=>tomb.indexOf(hotKey(h))<0);
+      // normal save: cloud order first, new items appended. Re-order: this device's order wins (cloud-only items go last).
+      const out=dedupeHot(localOrder ? local.concat(cloud) : cloud.concat(local)).filter(h=>tomb.indexOf(hotKey(h))<0);
       tx.set(ref,{items:out,deleted:tomb,ts:Date.now()});
       return out;
     });
     _basSetHotBtns(merged);
     const pop=document.getElementById('hotPop');
     if(pop&&pop.classList.contains('open')) renderHot();
+    if(typeof refreshOrdPanel==='function') refreshOrdPanel();
     return true;
   }catch(e){ console.error('fs hot merge',e); return false; }
 }
@@ -1255,6 +1287,7 @@ function fsListenHot(){
     _basSetHotBtns(items);
     const pop=document.getElementById('hotPop');
     if(pop&&pop.classList.contains('open')) renderHot();
+    if(typeof refreshOrdPanel==='function') refreshOrdPanel();
   },e=>console.error('fs hot listen',e));
 }
 
@@ -1722,51 +1755,65 @@ async function gHotPush(){
   catch(e){ console.error('hot push', e); }
 }
 
-/* --- two-level UI: categories → hot buttons --- */
-let hotView='cats';    // 'cats' or a category name
+/* --- three-level UI: calendar (division) -> category -> hot buttons --- */
+let hotView='divs';    // 'divs' | 'div:<n>' | '<n>|<category>'
 function hotCatOf(h){ return h.cat || '(no category)'; }
 function hotGroupKey(h){ return (h.divIdx||0)+'|'+hotCatOf(h); }
+function hotDivIdxOfKey(k){ return parseInt(k,10)||0; }
+function hotDivColor(d){ const dv=CONFIG.divisions[d]; return (dv&&dv.color)||'transparent'; }
+function hotDivName(d){ const dv=CONFIG.divisions[d]; return dv ? (dv.name||calLabel(dv)) : 'Division '+(d+1); }
+// Categories of one division, in the order they first appear in the saved list (= the order you set when re-ordering)
+function hotGroups(arr,d){
+  const keys=[], count={};
+  arr.forEach(h=>{ if((h.divIdx||0)!==d) return; const k=hotGroupKey(h); if(!(k in count)){ count[k]=0; keys.push(k); } count[k]++; });
+  return keys.map(k=>({key:k, cat:k.slice(k.indexOf('|')+1), n:count[k]}));
+}
+function hotFixView(arr){
+  if(hotView==='divs') return;
+  if(hotView.indexOf('div:')===0){ const d=+hotView.slice(4); if(!arr.some(h=>(h.divIdx||0)===d)) hotView='divs'; return; }
+  if(!arr.some(h=>hotGroupKey(h)===hotView)){ const d=hotDivIdxOfKey(hotView); hotView = arr.some(h=>(h.divIdx||0)===d) ? 'div:'+d : 'divs'; }
+}
+function hotDot(color){ const dot=document.createElement('div'); dot.style.cssText='width:20px;height:20px;border-radius:50%;background:'+color+';flex-shrink:0;'; return dot; }
+function hotNavRow(color,text,onClick,dim){
+  const row=document.createElement('div'); row.className='hotrow';
+  const nm=document.createElement('div'); nm.className='hotname'; nm.textContent=text;
+  const ch=document.createElement('div'); ch.className='hotx'; ch.textContent='›';
+  row.appendChild(hotDot(color)); row.appendChild(nm); row.appendChild(ch);
+  if(dim){ row.style.opacity='0.4'; nm.style.cursor='default'; }
+  else nm.addEventListener('click',onClick);
+  return row;
+}
 function renderHot(){
   const arr=getHotBtns();
   const body=document.getElementById('hotBody');
   const back=document.getElementById('hotBack');
   const title=document.getElementById('hotTitle');
   if(!body) return; body.innerHTML='';
-  if(hotView==='cats'){
+  hotFixView(arr);
+  if(hotView==='divs'){
     back.style.display='none'; title.textContent='Hot buttons';
+    if(!arr.length){ body.innerHTML='<div class="hot-empty">No hot buttons yet. Fill the event, then “Save this event.”</div>'; return; }
+    CONFIG.divisions.forEach((dv,d)=>{
+      const n=arr.filter(h=>(h.divIdx||0)===d).length;
+      body.appendChild(hotNavRow(hotDivColor(d), hotDivName(d)+'  ('+n+')', ()=>{ hotView='div:'+d; renderHot(); }, !n));
+    });
+  } else if(hotView.indexOf('div:')===0){
+    const d=+hotView.slice(4);
+    back.style.display='inline'; title.textContent=hotDivName(d);
     // Groups are division + category, so the same category name (e.g. "Placeholder") in different
     // divisions stays separate and keeps its own division color.
-    const catMap={}; // groupKey -> {divIdx, cat, color, n}
-    arr.forEach(h=>{
-      const k=hotGroupKey(h);
-      if(!catMap[k]){
-        const di=h.divIdx||0;
-        const div=CONFIG.divisions[di];
-        catMap[k]={divIdx:di, cat:hotCatOf(h), color:(div&&div.color)||'transparent', n:0};
-      }
-      catMap[k].n++;
-    });
-    const cats=Object.keys(catMap).sort((a,b)=>(catMap[a].divIdx-catMap[b].divIdx)||catMap[a].cat.localeCompare(catMap[b].cat));
-    if(!cats.length){ body.innerHTML='<div class="hot-empty">No hot buttons yet. Fill the event, then “Save this event.”</div>'; return; }
-    cats.forEach(k=>{
-      const row=document.createElement('div'); row.className='hotrow';
-      const dot=document.createElement('div');
-      dot.style.cssText='width:20px;height:20px;border-radius:50%;background:'+catMap[k].color+';flex-shrink:0;';
-      const nm=document.createElement('div'); nm.className='hotname';
-      nm.textContent=catMap[k].cat+'  ('+catMap[k].n+')';
-      nm.addEventListener('click',()=>{ hotView=k; renderHot(); });
-      const ch=document.createElement('div'); ch.className='hotx'; ch.textContent='›';
-      row.appendChild(dot); row.appendChild(nm); row.appendChild(ch); body.appendChild(row);
+    hotGroups(arr,d).forEach(g=>{
+      body.appendChild(hotNavRow(hotDivColor(d), g.cat+'  ('+g.n+')', ()=>{ hotView=g.key; renderHot(); }, false));
     });
   } else {
     back.style.display='inline'; title.textContent=hotView.slice(hotView.indexOf('|')+1);
     const items=arr.map((h,i)=>({h,i})).filter(o=>hotGroupKey(o.h)===hotView);
-    if(!items.length){ hotView='cats'; renderHot(); return; }
+    if(!items.length){ hotView='divs'; renderHot(); return; }
     items.forEach(o=>{
       const row=document.createElement('div'); row.className='hotrow';
       const nm=document.createElement('div'); nm.className='hotname'; nm.textContent=o.h.label||o.h.title||o.h.sub||o.h.cat||'(untitled)';
       nm.addEventListener('click',()=>{ applyHotBtn(o.h); });
-      const x=document.createElement('div'); x.className='hotx'; x.textContent='\u00d7';
+      const x=document.createElement('div'); x.className='hotx'; x.textContent='×';
       x.addEventListener('click',()=>{ deleteHotBtn(o.i); });
       row.appendChild(nm); row.appendChild(x); body.appendChild(row);
     });
@@ -1789,15 +1836,19 @@ function deleteHotBtn(i){
   const arr=getHotBtns(); const hb=arr[i]; if(!hb) return;
   if(!confirm('Delete “'+(hb.label||hb.title||hb.cat||'this hot button')+'” from ALL your devices?')) return;
   arr.splice(i,1); setHotBtns(arr); gHotPush();
-  if(!arr.some(h=>hotGroupKey(h)===hotView)) hotView='cats';
+  hotFixView(arr);
   renderHot();
 }
-function openHot(){ hotView='cats'; hotStatus(''); renderHot(); document.getElementById('hotPop').classList.add('open'); gHotPull().then(()=>renderHot()); }
+function openHot(){ hotView='divs'; hotStatus(''); renderHot(); document.getElementById('hotPop').classList.add('open'); gHotPull().then(()=>renderHot()); }
 function closeHot(){ document.getElementById('hotPop').classList.remove('open'); }
 document.getElementById('edFlame').addEventListener('click', ()=>{ const p=document.getElementById('hotPop'); p.classList.contains('open') ? closeHot() : openHot(); });
 document.getElementById('hotSaveBtn').addEventListener('click', saveHotBtn);
 document.getElementById('hotClose').addEventListener('click', closeHot);
-document.getElementById('hotBack').addEventListener('click', ()=>{ hotView='cats'; renderHot(); });
+document.getElementById('hotBack').addEventListener('click', ()=>{
+  if(hotView.indexOf('div:')===0) hotView='divs';
+  else if(hotView!=='divs'){ const d=hotDivIdxOfKey(hotView); hotView='div:'+d; }
+  renderHot();
+});
 
 /* ---------- day templates (named layouts of a day's events; synced like hot buttons) ---------- */
 function getTemplates(){ try{ return JSON.parse(localStorage.getItem('ts_templates')||'[]'); }catch(e){ return []; } }
@@ -1936,6 +1987,131 @@ document.getElementById('btnTpl').addEventListener('click', ()=>{ sheet.classLis
 document.getElementById('tplClose').addEventListener('click', closeTpl);
 document.getElementById('tplBack').addEventListener('click', closeTpl);
 document.getElementById('tplSaveBtn').addEventListener('click', saveTemplateFromDay);
+
+/* ---------- hot button re-order (hamburger menu) ----------
+   The saved list's own order is the order everywhere: categories show in the order they first appear,
+   items show in list order. Re-ordering just rearranges that list (and syncs it). */
+let ordView='divs', ordDrag=false;
+function ordStatus(m){ const e=document.getElementById('ordStatus'); if(e) e.textContent=m||''; }
+function setHotOrder(arr){
+  _basSetHotBtns(arr);
+  if(typeof fbUser!=='undefined'&&fbUser) fsMergeHot(arr,[],[],true).then(ok=>{ if(!ok) ordStatus('Saved on this device only; will sync when online.'); });
+}
+function hotReorderGroups(d, orderedKeys){
+  const arr=getHotBtns(), slots=[], byKey={};
+  arr.forEach((h,i)=>{ if((h.divIdx||0)!==d) return; slots.push(i); const k=hotGroupKey(h); (byKey[k]=byKey[k]||[]).push(h); });
+  const flat=[]; orderedKeys.forEach(k=>{ (byKey[k]||[]).forEach(h=>flat.push(h)); });
+  if(flat.length!==slots.length) return;            // safety: never lose or duplicate a button
+  slots.forEach((slot,j)=>{ arr[slot]=flat[j]; });
+  setHotOrder(arr);
+}
+function hotReorderItems(orderedIdxs){
+  const arr=getHotBtns();
+  const slots=orderedIdxs.slice().sort((a,b)=>a-b);
+  const items=orderedIdxs.map(i=>arr[i]);
+  if(items.some(x=>!x)) return;
+  slots.forEach((slot,j)=>{ arr[slot]=items[j]; });
+  setHotOrder(arr);
+}
+function refreshOrdPanel(){ const p=document.getElementById('ordPanel'); if(p&&p.classList.contains('open')) renderOrd(); }
+
+// Press and drag a row's ≡ handle to move it; the other rows slide out of the way.
+function makeSortable(listEl, onCommit){
+  listEl.querySelectorAll('.ordh').forEach(handle=>{
+    handle.addEventListener('pointerdown', e=>{
+      e.preventDefault();
+      const row=handle.closest('.ordrow');
+      const rows=Array.prototype.slice.call(listEl.children);
+      const from=rows.indexOf(row); if(from<0) return;
+      const centers=rows.map(r=>{ const b=r.getBoundingClientRect(); return b.top+b.height/2; });
+      const rowH=row.getBoundingClientRect().height;
+      const startY=e.clientY; let to=from;
+      ordDrag=true; row.classList.add('dragging');
+      try{ handle.setPointerCapture(e.pointerId); }catch(_){}
+      const move=ev=>{
+        const dy=ev.clientY-startY;
+        row.style.transform='translateY('+dy+'px)';
+        const c=centers[from]+dy; let t=0;
+        centers.forEach((y,j)=>{ if(j!==from && y<c) t++; });
+        to=t;
+        rows.forEach((r,j)=>{
+          if(j===from) return;
+          let sh=0;
+          if(from<to && j>from && j<=to) sh=-rowH; else if(from>to && j<from && j>=to) sh=rowH;
+          r.style.transform = sh ? 'translateY('+sh+'px)' : '';
+        });
+      };
+      const end=commit=>{
+        handle.removeEventListener('pointermove',move);
+        handle.removeEventListener('pointerup',up);
+        handle.removeEventListener('pointercancel',cancel);
+        ordDrag=false;
+        rows.forEach(r=>{ r.style.transform=''; r.classList.remove('dragging'); });
+        if(commit && to!==from){ const order=rows.slice(); order.splice(from,1); order.splice(to,0,row); onCommit(order); }
+        else refreshOrdPanel();
+      };
+      const up=()=>end(true), cancel=()=>end(false);
+      handle.addEventListener('pointermove',move);
+      handle.addEventListener('pointerup',up);
+      handle.addEventListener('pointercancel',cancel);
+    });
+  });
+}
+function ordMakeRow(opts){
+  const row=document.createElement('div'); row.className='ordrow';
+  if(opts.key!==undefined) row.dataset.key=opts.key;
+  if(opts.idx!==undefined) row.dataset.idx=opts.idx;
+  if(opts.drag){ const h=document.createElement('span'); h.className='ordh'; h.textContent='≡'; row.appendChild(h); }
+  if(opts.color) row.appendChild(hotDot(opts.color));
+  const nm=document.createElement('div'); nm.className='ordname'+(opts.go?' go':''); nm.textContent=opts.text;
+  if(opts.go) nm.addEventListener('click',opts.go);
+  row.appendChild(nm);
+  if(opts.go){ const g=document.createElement('span'); g.className='ordgo'; g.textContent='›'; g.addEventListener('click',opts.go); row.appendChild(g); }
+  return row;
+}
+function renderOrd(){
+  if(ordDrag) return;
+  const list=document.getElementById('ordList'); if(!list) return;
+  const arr=getHotBtns();
+  const back=document.getElementById('ordBackBtn'), title=document.getElementById('ordTitle'), help=document.getElementById('ordHelp');
+  // if the view no longer exists (e.g. a delete on another device), step back
+  if(ordView.indexOf('div:')===0){ const d=+ordView.slice(4); if(!arr.some(h=>(h.divIdx||0)===d)) ordView='divs'; }
+  else if(ordView!=='divs' && !arr.some(h=>hotGroupKey(h)===ordView)){ const d=hotDivIdxOfKey(ordView); ordView = arr.some(h=>(h.divIdx||0)===d) ? 'div:'+d : 'divs'; }
+  list.innerHTML='';
+  if(ordView==='divs'){
+    back.style.display='none'; title.textContent='Hot button order';
+    help.textContent='Pick a calendar, then drag the ≡ handles to re-order its categories. Open a category to re-order the saved items inside it.';
+    if(!arr.length){ list.innerHTML='<div class="palempty">No hot buttons yet. Save one from the event editor (flame icon).</div>'; return; }
+    CONFIG.divisions.forEach((dv,d)=>{
+      const n=arr.filter(h=>(h.divIdx||0)===d).length;
+      const row=ordMakeRow({color:hotDivColor(d), text:hotDivName(d)+'  ('+n+')', go: n ? ()=>{ ordView='div:'+d; renderOrd(); } : null});
+      if(!n) row.style.opacity='0.4';
+      list.appendChild(row);
+    });
+  } else if(ordView.indexOf('div:')===0){
+    const d=+ordView.slice(4);
+    back.style.display='inline'; title.textContent=hotDivName(d);
+    help.textContent='Drag the ≡ handle to move a category up or down. Tap a category to re-order the items inside it.';
+    hotGroups(arr,d).forEach(g=>{ list.appendChild(ordMakeRow({drag:true, key:g.key, color:hotDivColor(d), text:g.cat+'  ('+g.n+')', go:()=>{ ordView=g.key; renderOrd(); }})); });
+    makeSortable(list, order=>{ hotReorderGroups(d, order.map(r=>r.dataset.key)); renderOrd(); });
+  } else {
+    back.style.display='inline'; title.textContent=ordView.slice(ordView.indexOf('|')+1);
+    help.textContent='Drag the ≡ handle to move an item up or down. This is the order they appear in the flame menu.';
+    arr.map((h,i)=>({h,i})).filter(o=>hotGroupKey(o.h)===ordView).forEach(o=>{
+      list.appendChild(ordMakeRow({drag:true, idx:o.i, text:o.h.label||o.h.title||o.h.sub||o.h.cat||'(untitled)'}));
+    });
+    makeSortable(list, order=>{ hotReorderItems(order.map(r=>+r.dataset.idx)); renderOrd(); });
+  }
+}
+function openOrd(){ ordView='divs'; ordStatus(''); renderOrd(); document.getElementById('ordBack').classList.add('open'); document.getElementById('ordPanel').classList.add('open'); }
+function closeOrd(){ document.getElementById('ordBack').classList.remove('open'); document.getElementById('ordPanel').classList.remove('open'); }
+document.getElementById('btnOrd').addEventListener('click', ()=>{ sheet.classList.remove('open'); openOrd(); });
+document.getElementById('ordClose').addEventListener('click', closeOrd);
+document.getElementById('ordBack').addEventListener('click', closeOrd);
+document.getElementById('ordBackBtn').addEventListener('click', ()=>{
+  if(ordView.indexOf('div:')===0) ordView='divs'; else ordView='div:'+hotDivIdxOfKey(ordView);
+  renderOrd();
+});
 
 /* ---------- login popup (centered, shown when not connected) ---------- */
 
